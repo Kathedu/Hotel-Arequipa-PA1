@@ -7,6 +7,22 @@ const apiBase = (() => {
 })();
 
 const isStaticDeploy = window.location.hostname.includes('netlify.app');
+const STATIC_USERS = {
+    'admin@hotelarequipa.com': {
+        id: 1,
+        name: 'Administrador Hotel Arequipa',
+        password: 'admin123',
+        role: 'admin',
+        clienteId: null
+    },
+    'huesped@hotelarequipa.com': {
+        id: 2,
+        name: 'Lucía Vargas',
+        password: 'huesped123',
+        role: 'huesped',
+        clienteId: 1
+    }
+};
 
 const API_ENDPOINTS = {
     clientes: 'https://carola.alwaysdata.net/clientes.php',
@@ -60,6 +76,95 @@ function escapeHtml(value) {
     })[char]);
 }
 
+function getStaticUser() {
+    try {
+        return JSON.parse(localStorage.getItem('hotelUser') || 'null');
+    } catch (error) {
+        return null;
+    }
+}
+
+function setStaticUser(user) {
+    localStorage.setItem('hotelUser', JSON.stringify(user));
+}
+
+function clearStaticUser() {
+    localStorage.removeItem('hotelUser');
+}
+
+function getLocalReservations() {
+    try {
+        return JSON.parse(localStorage.getItem('hotelReservas') || '[]');
+    } catch (error) {
+        return [];
+    }
+}
+
+function setLocalReservations(reservas) {
+    localStorage.setItem('hotelReservas', JSON.stringify(reservas));
+}
+
+function staticPath(path) {
+    const prefix = window.location.pathname.includes('/dashboard/') || window.location.pathname.includes('/auth/') || window.location.pathname.includes('/pages/')
+        ? '../'
+        : '';
+    return `${prefix}${path}`;
+}
+
+function setupStaticAuth() {
+    const form = document.getElementById('static-login-form');
+    const requiredRole = document.body.dataset.staticRole;
+    const user = getStaticUser();
+
+    document.querySelectorAll('[data-user-name]').forEach((item) => {
+        item.textContent = user?.name || item.textContent;
+    });
+
+    document.querySelectorAll('[data-logout]').forEach((button) => {
+        button.addEventListener('click', () => {
+            clearStaticUser();
+            window.location.href = staticPath('auth/login.html');
+        });
+    });
+
+    if (requiredRole) {
+        if (!user || user.role !== requiredRole) {
+            window.location.href = staticPath('auth/login.html');
+            return;
+        }
+        window.HOTEL_CLIENTE_ID = user.clienteId || window.HOTEL_CLIENTE_ID || null;
+    }
+
+    if (!form) return;
+
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const alertBox = document.getElementById('login-alert');
+        const data = new FormData(form);
+        const email = String(data.get('email') || '').trim().toLowerCase();
+        const password = String(data.get('password') || '');
+        const found = STATIC_USERS[email];
+
+        if (!found || found.password !== password) {
+            alertBox.className = 'alert alert-danger';
+            alertBox.textContent = 'Credenciales incorrectas.';
+            return;
+        }
+
+        setStaticUser({
+            id: found.id,
+            name: found.name,
+            email,
+            role: found.role,
+            clienteId: found.clienteId
+        });
+
+        window.location.href = found.role === 'admin'
+            ? '../dashboard/admin.html'
+            : '../dashboard/huesped.html';
+    });
+}
+
 function imageForRoom(room) {
     const value = room.imagen || room.foto || '';
     if (value.startsWith('../img/')) {
@@ -88,13 +193,10 @@ function roomCard(room, options = {}) {
     const id = Number(room.id);
     const status = String(room.estado || 'disponible').toLowerCase();
     const rootPrefix = apiBase === 'api/' ? '' : '../';
-    const staticCatalogPath = window.location.pathname.includes('/pages/')
-        ? '#catalogo-habitaciones'
-        : `${rootPrefix}pages/habitaciones.html`;
-    const loginPath = isStaticDeploy ? staticCatalogPath : `${rootPrefix}auth/login.php`;
+    const loginPath = isStaticDeploy ? `${rootPrefix}auth/login.html` : `${rootPrefix}auth/login.php`;
     const button = options.reserve
         ? `<button class="btn btn-primary btn-sm btn-reservar" data-room-id="${id}">Reservar</button>`
-        : `<a href="${loginPath}" class="btn btn-primary btn-sm">${isStaticDeploy ? 'Ver disponibilidad' : 'Reservar'}</a>`;
+        : `<a href="${loginPath}" class="btn btn-primary btn-sm">Reservar</a>`;
 
     return `
         <div class="col">
@@ -183,7 +285,9 @@ async function loadAdminDashboard() {
                 <td>${statusBadge(reserva.estado || 'Confirmada')}</td>
             </tr>`).join('');
 
-        roomGrid.innerHTML = listaHabitaciones.map((room) => roomCard(room, { admin: true })).join('');
+        roomGrid.innerHTML = listaHabitaciones.map((room) => roomCard(room, { admin: !isStaticDeploy })).join('');
+        if (isStaticDeploy) return;
+
         roomGrid.querySelectorAll('.estado-habitacion').forEach((select) => {
             select.addEventListener('change', async (event) => {
                 await fetchJson(API_ENDPOINTS.habitacionesLocal, {
@@ -216,10 +320,13 @@ async function loadGuestDashboard() {
         const allRooms = normalizeCollection(rooms);
         const availableRooms = allRooms.filter((room) => String(room.estado || 'disponible').toLowerCase() === 'disponible');
         const habitacionesPorId = new Map(allRooms.map((habitacion) => [String(habitacion.id), habitacion]));
-        const guestReservas = normalizeCollection(reservas).filter((reserva) => {
+        const remoteReservas = normalizeCollection(reservas).filter((reserva) => {
             if (!window.HOTEL_CLIENTE_ID) return true;
             return String(reserva.id_cliente || reserva.cliente_id) === String(window.HOTEL_CLIENTE_ID);
         });
+        const guestReservas = isStaticDeploy
+            ? [...remoteReservas, ...getLocalReservations()]
+            : remoteReservas;
 
         roomGrid.innerHTML = availableRooms.map((room) => roomCard(room, { reserve: true })).join('');
         selectHabitacion.innerHTML = availableRooms.map((room) => `<option value="${escapeHtml(room.id)}">${escapeHtml(room.tipo)} - ${money.format(Number(room.precio || 0))}</option>`).join('');
@@ -262,6 +369,28 @@ function setupReservationForm() {
         };
 
         try {
+            if (isStaticDeploy) {
+                const selectedRoom = document.getElementById('select-habitacion')?.selectedOptions[0];
+                const reservas = getLocalReservations();
+                const newReserva = {
+                    id: `N-${Date.now()}`,
+                    habitacion_tipo: selectedRoom ? selectedRoom.textContent.split(' - ')[0] : payload.habitacion_id,
+                    fecha_inicio: payload.fecha_entrada,
+                    fecha_fin: payload.fecha_salida,
+                    total: null,
+                    estado: 'Pendiente',
+                    id_cliente: window.HOTEL_CLIENTE_ID || 1,
+                    id_habitacion: payload.habitacion_id
+                };
+                reservas.push(newReserva);
+                setLocalReservations(reservas);
+                alertBox.className = 'alert alert-success';
+                alertBox.textContent = 'Reserva registrada en esta demo estática.';
+                form.reset();
+                await loadGuestDashboard();
+                return;
+            }
+
             const result = await fetchJson(API_ENDPOINTS.reservasLocal, {
                 method: 'POST',
                 body: JSON.stringify(payload)
@@ -278,6 +407,7 @@ function setupReservationForm() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    setupStaticAuth();
     loadLandingRooms();
     loadAdminDashboard();
     loadGuestDashboard();
