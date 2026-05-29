@@ -1,0 +1,6 @@
+/pages/habitaciones /pages/habitaciones.html 200
+/pages/habitaciones/ /pages/habitaciones.html 200
+/auth/login.php /pages/habitaciones.html 302
+/auth/login /pages/habitaciones.html 302
+/dashboard/* /index.html 302
+/index.php /index.html 301

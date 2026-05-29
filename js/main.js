@@ -6,6 +6,8 @@ const apiBase = (() => {
     return 'api/';
 })();
 
+const isStaticDeploy = window.location.hostname.includes('netlify.app');
+
 const API_ENDPOINTS = {
     clientes: 'https://carola.alwaysdata.net/clientes.php',
     habitaciones: 'https://carola.alwaysdata.net/habitaciones.php',
@@ -86,10 +88,13 @@ function roomCard(room, options = {}) {
     const id = Number(room.id);
     const status = String(room.estado || 'disponible').toLowerCase();
     const rootPrefix = apiBase === 'api/' ? '' : '../';
-    const loginPath = `${rootPrefix}auth/login.php`;
+    const staticCatalogPath = window.location.pathname.includes('/pages/')
+        ? '#catalogo-habitaciones'
+        : `${rootPrefix}pages/habitaciones.html`;
+    const loginPath = isStaticDeploy ? staticCatalogPath : `${rootPrefix}auth/login.php`;
     const button = options.reserve
         ? `<button class="btn btn-primary btn-sm btn-reservar" data-room-id="${id}">Reservar</button>`
-        : `<a href="${loginPath}" class="btn btn-primary btn-sm">Reservar</a>`;
+        : `<a href="${loginPath}" class="btn btn-primary btn-sm">${isStaticDeploy ? 'Ver disponibilidad' : 'Reservar'}</a>`;
 
     return `
         <div class="col">
